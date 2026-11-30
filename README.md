@@ -60,7 +60,7 @@ the network turns on for this input (a handwritten "3").
 |---|---|
 | ![](renders/3_panel_und_folie1.png) The input digit shines through foil 1 | ![](renders/6_folie1_durchleuchtet.png) Close-up of foil 1: the printed weight tiles, backlit by the panel |
 | ![](renders/4_platine1_rueckseite.png) Board 1, back side: hidden-layer LEDs light foil 2 | ![](renders/5_ausgabeplatine.png) Output board: one LED per class |
-| ![](renders/2_im_nebel.png) The same scene in light haze | |
+| ![](renders/7_schatten_auf_photodioden.png) A single lit pixel: its mask tile throws one row of the weight matrix onto the 12 × 12 photodiodes | ![](renders/2_im_nebel.png) The same scene in light haze |
 
 ## Contents
 
