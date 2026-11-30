@@ -1,0 +1,1009 @@
+<meta charset="utf-8">
+<title>Lichtnetz-Raytracer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* 3D-Szene links (Laborkammer, bewusst immer dunkel), Messpult rechts; auf dem Telefon untereinander */
+:root {
+  --bg: #f3f5f2; --panel: #ffffff; --fg: #17201b; --muted: #5d6b63; --line: #d8dfd9;
+  --accent: #1f9e57; --accent-soft: #dff3e7; --warn: #b4531c; --model: #7a6cc9;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1411; --panel: #141c18; --fg: #e5ece7; --muted: #93a39a; --line: #27332c;
+  --accent: #3ccf7f; --accent-soft: #173826; --warn: #f0965c; --model: #a99cf0; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e1411; --panel: #141c18; --fg: #e5ece7; --muted: #93a39a; --line: #27332c;
+  --accent: #3ccf7f; --accent-soft: #173826; --warn: #f0965c; --model: #a99cf0; color-scheme: dark }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); }
+.app { display: grid; grid-template-columns: minmax(0, 1fr) 350px; height: 100%; }
+.szene { position: relative; min-width: 0; background: #040605; }
+.szene canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.ansicht { position: absolute; left: max(12px, env(safe-area-inset-left, 0px)); bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+.ansicht button { background: rgba(20,28,24,.82); color: #dfe8e2; border: 1px solid #2f3d35; }
+.ansicht button[aria-pressed="true"] { border-color: #3ccf7f; color: #3ccf7f; }
+.modus { position: absolute; right: max(12px, env(safe-area-inset-right, 0px)); top: 40px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.modus [role=group] { display: flex; }
+.modus button { background: rgba(20,28,24,.82); color: #dfe8e2; border: 1px solid #2f3d35; border-radius: 0; }
+.modus button:first-child { border-radius: 6px 0 0 6px; } .modus button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.modus button[aria-pressed="true"] { border-color: #3ccf7f; color: #3ccf7f; background: rgba(20,40,28,.9); }
+.pt-regler { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; font: 12px/1.4 var(--mono); color: #b5c4bb; background: rgba(10,14,12,.75); padding: 8px 10px; border-radius: 6px; }
+.pt-regler[hidden] { display: none; }
+.pt-regler label { display: flex; gap: 8px; align-items: center; }
+.pt-regler input { width: 120px; accent-color: #3ccf7f; }
+.legende { position: absolute; left: max(12px, env(safe-area-inset-left, 0px)); top: 12px; right: 12px; color: #9fb0a6; font: 12px/1.5 var(--mono); pointer-events: none; }
+aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto;
+  padding-block: 18px 28px; padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 18px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -.01em; text-wrap: balance; }
+.unter { color: var(--muted); font-size: 13px; line-height: 1.45; margin: 4px 0 0; }
+.block { display: flex; flex-direction: column; gap: 8px; }
+.etikett { font: 600 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.pad { display: flex; gap: 12px; align-items: flex-start; }
+#zeichnen { width: 168px; height: 168px; background: #000; border-radius: 6px; border: 1px solid var(--line); cursor: crosshair; touch-action: none; flex: none; }
+.knoepfe { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+button { font: 500 13px var(--sans); padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; text-align: left; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.ergebnis { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; }
+.ziffer { font: 600 56px/1 var(--mono); color: var(--accent); width: 56px; text-align: center; }
+.urteil { font-size: 13px; line-height: 1.4; color: var(--muted); }
+.urteil b { color: var(--fg); font-weight: 600; }
+.urteil .falsch { color: var(--warn); }
+.balken { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; align-items: end; height: 64px; }
+.balken div { position: relative; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; opacity: .35; }
+.balken div.an { opacity: 1; }
+.balken div i { position: absolute; left: -2px; right: -2px; height: 2px; background: var(--model); bottom: var(--m, 0px); }
+.zahlen { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; font: 12px var(--mono); color: var(--muted); text-align: center; }
+.schluessel { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.schluessel span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--accent); }
+.schluessel span.m::before { height: 2px; vertical-align: 3px; background: var(--model); }
+.regler { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 13px; align-items: center; }
+.regler input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+.haken { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.4; }
+.haken input { accent-color: var(--accent); margin-top: 3px; }
+.wert { font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0; font-size: 12.5px; line-height: 1.4; }
+dt { color: var(--muted); }
+dd { margin: 0; font-variant-numeric: tabular-nums; }
+.quote { font: 13px/1.5 var(--mono); font-variant-numeric: tabular-nums; }
+.fortschritt { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.fortschritt div { height: 100%; width: 0; background: var(--accent); }
+@media (max-width: 820px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 58vh auto; height: auto; }
+  aside { border-left: 0; border-top: 1px solid var(--line); }
+}
+</style>
+
+<div class="app">
+  <div class="szene" id="szene">
+    <div class="legende" id="legende">Lädt Folien und Messdaten …</div>
+    <div class="ansicht" role="group" aria-label="Kamera">
+      <button id="v-gesamt" aria-pressed="true">Gesamt</button>
+      <button id="v-lage1">Lage 1</button>
+      <button id="v-folie">Folie 1 nah</button>
+      <button id="v-ausgabe">Ausgabe</button>
+    </div>
+    <div class="modus">
+      <div role="group" aria-label="Darstellung"><button id="m-echtzeit" aria-pressed="true">Echtzeit</button><button id="m-raytracing" aria-pressed="false">Raytracing (langsam)</button></div>
+      <div id="pt-regler" class="pt-regler" hidden>
+        <span id="pt-stand">–</span>
+        <label>Belichtung <input id="r-belichtung" type="range" min="-3" max="3" step="0.1" value="0"></label>
+        <label>Dunst <input id="r-dunst" type="range" min="0" max="2" step="0.05" value="1"></label>
+      </div>
+    </div>
+  </div>
+  <aside>
+    <div>
+      <h1>Lichtnetz-Raytracer</h1>
+      <p class="unter">Die Grafikkarte verfolgt für jedes Eingabebild einige Millionen Lichtstrahlen. Sie laufen von den LED-Chips durch Glas, Overheadfolie und das gedruckte 600-dpi-Tonerraster bis auf die Photodioden, mit Brechung und Reflexionsverlusten. Daraus rechnet die Elektronik jeder Platine die Helligkeit ihrer LEDs, und die beleuchten die nächste Folie.</p>
+    </div>
+
+    <div class="block">
+      <span class="etikett">Eingabe 28 × 28</span>
+      <div class="pad">
+        <canvas id="zeichnen" width="280" height="280" aria-label="Zeichenfläche"></canvas>
+        <div class="knoepfe">
+          <button id="b-test">Nächste Testziffer</button>
+          <button id="b-auto" aria-pressed="true">Automatik</button>
+          <button id="b-loeschen">Löschen und zeichnen</button>
+        </div>
+        <div class="knoepfe" role="group" aria-label="Datensatz">
+          <button id="d-mnist">Ziffern 0–9</button>
+          <button id="d-buchstaben">Buchstaben A–Z</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="block">
+      <span class="etikett">Ausgabe-LEDs auf Platine 3</span>
+      <div class="ergebnis">
+        <div class="ziffer" id="ziffer">–</div>
+        <div class="urteil" id="urteil">Wartet auf Daten.</div>
+      </div>
+      <div class="balken" id="balken"></div>
+      <div class="zahlen" id="zahlen"></div>
+      <div class="schluessel"><span>Raytracing</span><span class="m">Matrixmodell aus dem Training</span></div>
+      <div class="fortschritt" aria-hidden="true"><div id="fort"></div></div>
+      <div class="quote" id="strahlen">–</div>
+      <div class="quote" id="quote">Trefferquote: –</div>
+    </div>
+
+    <div class="block">
+      <span class="etikett">Aufbau ändern</span>
+      <label class="haken"><input type="checkbox" id="c-glas"> <span>Folie zwischen zwei Glasscheiben statt mit der Druckseite direkt vor einer Scheibe</span></label>
+      <div class="regler">
+        <label for="r-rauschen">Photodiodenrauschen</label><span class="wert" id="w-rauschen">0,4 %</span>
+        <input id="r-rauschen" type="range" min="0" max="2" step="0.1" value="0.4">
+      </div>
+      <div class="regler">
+        <label for="r-strahlen">Strahlen je Lage und Durchgang</label><span class="wert" id="w-strahlen">4,2 Mio.</span>
+        <input id="r-strahlen" type="range" min="18" max="23" step="1" value="22">
+      </div>
+      <p class="unter" style="margin:0" id="hinweis">Rauschen relativ zum Vollausschlag, trainiert mit 0,4 %. Nach dem Umbau misst das Gerät die Lichtstärke jeder Lage neu ein (alle LEDs an), wie man es am echten Aufbau auch täte.</p>
+    </div>
+
+    <div class="block">
+      <span class="etikett">Aufbau</span>
+      <dl>
+        <dt>Eingabe</dt><dd>RGB-Matrix 32 × 32, 6 mm Raster, nur Grün, 0,2-mm-Lochblendenfolie</dd>
+        <dt>Folien</dt><dd>Laserdruck 600 dpi, Druckseite zur LED, dahinter 2-mm-Glas</dd>
+        <dt>Platinen</dt><dd>3 × gleiche Leiterplatte 120 × 84 mm, 4 Lagen: vorn 144 Photodioden (12 × 12, 6 mm), hinten 72 LEDs (12 × 6, 9 mm), 36 Vierfach-OPV. <span id="aus-best">Platine 3 nur für 10 Ziffern bestückt</span></dd>
+        <dt>Abstände</dt><dd>Panel → Folie 13,8 mm → Photodioden 180 mm; Platine → Folie 20 mm → Photodioden 180 mm</dd>
+        <dt>Netz</dt><dd>784 → 71 → 71 → <span id="netz-aus">10</span>, alle Biases auf den Folien</dd>
+        <dt>Teile</dt><dd>≈ 1300 Bauteile, ≈ 770 €</dd>
+        <dt>Simuliert</dt><dd id="genau">–</dd>
+        <dt>Grafik</dt><dd id="gpu">–</dd>
+      </dl>
+    </div>
+  </aside>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+  "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/src/index.js",
+  "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.28/src/index.js"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+
+const $ = id => document.getElementById(id);
+const deZahl = (v, n = 1) => v.toFixed(n).replace(".", ",");
+const b64 = (s, T) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
+
+// ================= Daten =================
+// Datensatz: Ziffern (MNIST) oder Buchstaben (EMNIST Letters, eigener Foliensatz auf denselben Platinen)
+let DATEN = new URLSearchParams(location.search).get("daten");
+try { DATEN ??= localStorage.getItem("lichtnetz-daten"); } catch (e) {}
+DATEN = DATEN === "buchstaben" ? "buchstaben" : "mnist";
+const ZUSATZ = DATEN === "buchstaben" ? "_buchstaben" : "";
+const D = await fetch(`daten${ZUSATZ}.json`).then(r => r.json());
+const K = D.klassen ?? 10, BUCHST = K === 26;
+const NAMEN = BUCHST ? [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"] : [..."0123456789"];
+const NL = D.lagen.length;
+for (const L of D.lagen) {
+  L.Wf = b64(L.W, Float32Array);
+  L.nIn = L.n_led[0] * L.n_led[1]; L.nPd = L.n_pd[0] * L.n_pd[1];
+  L.ledXY = i => [(Math.floor(i / L.n_led[1]) - (L.n_led[0] - 1) / 2) * L.led_pitch[0], ((i % L.n_led[1]) - (L.n_led[1] - 1) / 2) * L.led_pitch[1]];
+  L.pdXY = k => [(Math.floor(k / L.n_pd[1]) - (L.n_pd[0] - 1) / 2) * L.pd_pitch, ((k % L.n_pd[1]) - (L.n_pd[0] - 1) / 2) * L.pd_pitch];
+}
+const testX = b64(D.test_x, Uint8Array);
+const PANEL = D.lagen[0].n_led[0];
+const PCB = 1.6, LED_HOEHE = 0.5;
+
+// Grenzflächen ab der LED: Glas vorn (optional), Toner/PET, Glas, Luft
+let glasVorn = false;
+function schichten(L) {
+  const z = [], n = [];
+  if (glasVorn) { z.push(L.d1 - D.glas); n.push(D.n_glas); }
+  z.push(L.d1); n.push(D.n_pet);
+  z.push(L.d1 + D.pet); n.push(D.n_glas);
+  z.push(L.d1 + D.pet + D.glas); n.push(1);
+  return { z, n, maske: glasVorn ? 1 : 0 };
+}
+
+// z-Lage jeder Quelle (Panel bzw. LED-Seite der Platine) und jeder Platine (Photodioden-Seite)
+const zQuelle = [0], zPlatine = [];
+for (let l = 0; l < NL; l++) { zPlatine.push(zQuelle[l] + D.lagen[l].D); zQuelle.push(zPlatine[l] + PCB + LED_HOEHE); }
+
+// ================= Masken laden (1-Bit-PNG -> Bitfeld) =================
+async function ladeMaske(l) {
+  const img = new Image(); img.src = `maske${ZUSATZ}${l + 1}.png`; await img.decode();
+  const [W, H] = D.lagen[l].maske;
+  const c = new OffscreenCanvas(W, H), g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(img, 0, 0); const px = g.getImageData(0, 0, W, H).data;
+  const bits = new Uint32Array(Math.ceil(W * H / 32));
+  for (let i = 0, n = W * H; i < n; i++) if (px[i * 4] > 127) bits[i >> 5] |= 1 << (i & 31);
+  return { img, bits };
+}
+const masken = await Promise.all(D.lagen.map((_, l) => ladeMaske(l)));
+
+// ================= Strahlverfolgung auf der CPU (nur für die Anzeige einzelner Strahlen) =================
+function fresnel(c1, n1, n2) {
+  const s1 = Math.sqrt(Math.max(0, 1 - c1 * c1)), s2 = s1 * n1 / n2, c2 = Math.sqrt(Math.max(0, 1 - s2 * s2));
+  const rs = ((n1 * c1 - n2 * c2) / (n1 * c1 + n2 * c2)) ** 2, rp = ((n1 * c2 - n2 * c1) / (n1 * c2 + n2 * c1)) ** 2;
+  return 1 - (rs + rp) / 2;
+}
+function maskeT(l, x, y) {
+  const L = D.lagen[l], [W, H] = L.maske;
+  const j = Math.floor((x + L.ext[0] / 2) / L.px), i = Math.floor((y + L.ext[1] / 2) / L.px);
+  if (i < 0 || j < 0 || i >= H || j >= W) return D.t_min;
+  const k = i * W + j; return (masken[l].bits[k >> 5] >>> (k & 31)) & 1 ? 1 : D.t_min;
+}
+function verfolgeCPU(l, u, q, S, punkte) {          // wie im Shader; punkte sammelt die Knickpunkte
+  const L = D.lagen[l], z0 = S.z[0];
+  const dx = q[0] - u[0], dy = q[1] - u[1], r2 = dx * dx + dy * dy + z0 * z0, inv = 1 / Math.sqrt(r2);
+  let kx = dx * inv, ky = dy * inv, x = q[0], y = q[1], nAlt = 1, durch = 1;
+  punkte?.push([u[0], u[1], 0, 1]);
+  for (let i = 0; i < S.z.length; i++) {
+    if (i > 0) { const tx = kx / nAlt, ty = ky / nAlt, tz = Math.sqrt(Math.max(1e-9, 1 - tx * tx - ty * ty)), dz = S.z[i] - S.z[i - 1]; x += tx / tz * dz; y += ty / tz * dz; }
+    durch *= fresnel(Math.sqrt(Math.max(0, 1 - (kx * kx + ky * ky) / (nAlt * nAlt))), nAlt, S.n[i]);
+    if (i === S.maske) durch *= maskeT(l, x, y);
+    punkte?.push([x, y, S.z[i], durch]);
+    nAlt = S.n[i];
+  }
+  const tx = kx / nAlt, ty = ky / nAlt, tz = Math.sqrt(Math.max(1e-9, 1 - tx * tx - ty * ty)), dz = L.D - S.z[S.z.length - 1];
+  x += tx / tz * dz; y += ty / tz * dz;
+  punkte?.push([x, y, L.D, durch]);
+  return [x, y, durch];
+}
+
+// ================= WebGPU: Monte-Carlo-Raytracer =================
+const WGSL = /* wgsl */`
+struct P {
+  nLx: u32, nLy: u32, nPx: u32, nPy: u32,
+  ledPx: f32, ledPy: f32, chip: f32, pdPitch: f32,
+  pdB: f32, D: f32, halb: f32, tmin: f32,
+  mW: u32, mH: u32, mx0: f32, my0: f32,
+  px: f32, nIf: u32, seed: u32, proFaden: u32,
+  total: f32, skala: f32, maskIf: u32, pad: u32,
+  z: vec4<f32>, n: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> cdf: array<f32>;
+@group(0) @binding(2) var<storage, read> maske: array<u32>;
+@group(0) @binding(3) var<storage, read_write> acc: array<atomic<u32>>;
+var<workgroup> lokal: array<atomic<u32>, 256>;
+
+fn hash(x: u32) -> u32 { var v = x * 747796405u + 2891336453u; v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u; return (v >> 22u) ^ v; }
+fn rnd(s: ptr<function, u32>) -> f32 { *s = hash(*s); return f32(*s >> 8u) * (1.0 / 16777216.0); }
+
+fn fresnel(c1: f32, n1: f32, n2: f32) -> f32 {
+  let s2 = sqrt(max(0.0, 1.0 - c1 * c1)) * n1 / n2;
+  let c2 = sqrt(max(0.0, 1.0 - s2 * s2));
+  let rs = (n1 * c1 - n2 * c2) / (n1 * c1 + n2 * c2);
+  let rp = (n1 * c2 - n2 * c1) / (n1 * c2 + n2 * c1);
+  return 1.0 - 0.5 * (rs * rs + rp * rp);
+}
+fn maskeT(x: vec2f) -> f32 {
+  let j = i32(floor((x.x - p.mx0) / p.px)); let i = i32(floor((x.y - p.my0) / p.px));
+  if (i < 0 || j < 0 || i >= i32(p.mH) || j >= i32(p.mW)) { return p.tmin; }
+  let k = u32(i) * p.mW + u32(j);
+  return select(p.tmin, 1.0, ((maske[k >> 5u] >> (k & 31u)) & 1u) == 1u);
+}
+// Strahl vom Chip-Punkt u durch Punkt q auf der ersten Grenzfläche -> (Landepunkt, Durchlass, cos·cos/r²)
+fn verfolge(u: vec2f, q: vec2f, mitMaske: bool) -> vec4f {
+  let z0 = p.z[0];
+  let d = q - u; let r2 = dot(d, d) + z0 * z0; let inv = inverseSqrt(r2);
+  let c0 = z0 * inv; let geom = c0 * c0 / r2;
+  let k = d * inv;
+  var x = q; var nAlt = 1.0; var durch = 1.0;
+  for (var i = 0u; i < p.nIf; i++) {
+    if (i > 0u) { let t = k / nAlt; x += t / sqrt(max(1e-9, 1.0 - dot(t, t))) * (p.z[i] - p.z[i - 1u]); }
+    let nNeu = p.n[i];
+    if (mitMaske) {
+      durch *= fresnel(sqrt(max(0.0, 1.0 - dot(k, k) / (nAlt * nAlt))), nAlt, nNeu);
+      if (i == p.maskIf) { durch *= maskeT(x); }
+    }
+    nAlt = nNeu;
+  }
+  let t = k / nAlt; x += t / sqrt(max(1e-9, 1.0 - dot(t, t))) * (p.D - p.z[p.nIf - 1u]);
+  return vec4f(x, durch, geom);
+}
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) li: u32) {
+  let nPD = p.nPx * p.nPy; let nL = p.nLx * p.nLy;
+  atomicStore(&lokal[li], 0u);
+  workgroupBarrier();
+  var s = hash(gid.x ^ hash(p.seed));
+  for (var r = 0u; r < p.proFaden; r++) {
+    // Quelle nach Helligkeit wählen (Wichtigkeitsstichprobe), Photodiode gleichverteilt
+    let t = rnd(&s) * p.total;
+    var lo = 0u; var hi = nL - 1u;
+    loop { if (lo >= hi) { break; } let mid = (lo + hi) / 2u; if (cdf[mid] < t) { lo = mid + 1u; } else { hi = mid; } }
+    let k = min(u32(rnd(&s) * f32(nPD)), nPD - 1u);
+    let led = vec2f((f32(lo / p.nLy) - 0.5 * f32(p.nLx - 1u)) * p.ledPx, (f32(lo % p.nLy) - 0.5 * f32(p.nLy - 1u)) * p.ledPy);
+    let w = vec2f((f32(k / p.nPy) - 0.5 * f32(p.nPx - 1u)) * p.pdPitch, (f32(k % p.nPy) - 0.5 * f32(p.nPy - 1u)) * p.pdPitch);
+    let u = led + (vec2f(rnd(&s), rnd(&s)) - 0.5) * p.chip;
+    var m = u + (w - u) * p.z[0] / p.D;
+    for (var it = 0; it < 2; it++) { let l = verfolge(u, m, false); m += (w - l.xy) * p.z[0] / p.D; }
+    let q = m + (vec2f(rnd(&s), rnd(&s)) - 0.5) * 2.0 * p.halb;
+    let l = verfolge(u, q, true);
+    if (all(abs(l.xy - w) <= vec2f(0.5 * p.pdB))) {
+      atomicAdd(&lokal[k], u32(l.z * l.w * p.skala + 0.5));
+    }
+  }
+  workgroupBarrier();
+  if (li < nPD) { let v = atomicLoad(&lokal[li]); if (v > 0u) { atomicAdd(&acc[li], v); } }
+}`;
+
+let gpu = null;
+async function starteGPU() {
+  if (!navigator.gpu) return null;
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  if (!adapter) return null;
+  const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, 256 << 20) } });
+  const modul = device.createShaderModule({ code: WGSL });
+  const info = await modul.getCompilationInfo?.();
+  if (info && info.messages.some(m => m.type === "error")) { console.error(info.messages); return null; }
+  const pipeline = device.createComputePipeline({ layout: "auto", compute: { module: modul, entryPoint: "main" } });
+  const lagen = D.lagen.map((L, l) => {
+    const uni = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const cdf = device.createBuffer({ size: 4 * L.nIn, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    const mb = device.createBuffer({ size: masken[l].bits.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(mb, 0, masken[l].bits);
+    const acc = device.createBuffer({ size: 4 * L.nPd, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    const lesen = device.createBuffer({ size: 4 * L.nPd, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: { buffer: uni } }, { binding: 1, resource: { buffer: cdf } },
+      { binding: 2, resource: { buffer: mb } }, { binding: 3, resource: { buffer: acc } }] });
+    return { uni, cdf, acc, lesen, bind };
+  });
+  return { device, pipeline, lagen, name: [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(" ") || "WebGPU" };
+}
+
+let strahlenJeLage = 1 << 22, saat = 1;
+// Ein Durchgang einer Lage: Helligkeiten b (nIn) -> geschätzte PD-Signale in Modelleinheiten (wie W·x / voll)
+async function lageRT(l, b) {
+  const L = D.lagen[l], G = gpu.lagen[l], dev = gpu.device, S = schichten(L);
+  const cdf = new Float32Array(L.nIn); let total = 0;
+  for (let i = 0; i < L.nIn; i++) { total += Math.max(0, b[i]); cdf[i] = total; }
+  const out = new Float64Array(L.nPd);
+  if (total <= 0) return out;
+  const z0 = S.z[0], halb = (L.pd_breite / 2) * z0 / L.D * 1.25 + 0.03;
+  const proFaden = 32, faeden = Math.ceil(strahlenJeLage / proFaden / 256) * 256, N = faeden * proFaden;
+  const skala = 32768 * z0 * z0;                                     // Festkomma: ein Treffer <= 2^15
+  const buf = new ArrayBuffer(128), u = new Uint32Array(buf), f = new Float32Array(buf);
+  u.set([L.n_led[0], L.n_led[1], L.n_pd[0], L.n_pd[1]], 0);
+  f.set([L.led_pitch[0], L.led_pitch[1], L.chip, L.pd_pitch, L.pd_breite, L.D, halb, D.t_min], 4);
+  u.set([L.maske[0], L.maske[1]], 12); f.set([-L.ext[0] / 2, -L.ext[1] / 2, L.px], 14);
+  u.set([S.z.length, saat++, proFaden], 17); f.set([total, skala], 20); u.set([S.maske, 0], 22);
+  f.set([...S.z, 0, 0, 0, 0].slice(0, 4), 24); f.set([...S.n, 1, 1, 1, 1].slice(0, 4), 28);
+  dev.queue.writeBuffer(G.uni, 0, buf); dev.queue.writeBuffer(G.cdf, 0, cdf);
+  const enc = dev.createCommandEncoder();
+  enc.clearBuffer(G.acc);
+  const pass = enc.beginComputePass(); pass.setPipeline(gpu.pipeline); pass.setBindGroup(0, G.bind);
+  pass.dispatchWorkgroups(faeden / 256); pass.end();
+  enc.copyBufferToBuffer(G.acc, 0, G.lesen, 0, 4 * L.nPd);
+  dev.queue.submit([enc.finish()]);
+  await G.lesen.mapAsync(GPUMapMode.READ);
+  const roh = new Uint32Array(G.lesen.getMappedRange().slice(0)); G.lesen.unmap();
+  const faktor = (2 * halb) ** 2 * total * L.nPd / N / skala / (L.pd_breite ** 2 / L.D ** 2) / L.voll;
+  for (let k = 0; k < L.nPd; k++) out[k] = roh[k] * faktor;
+  return out;
+}
+
+// Einmessen wie am echten Aufbau: alle Quellen an, PD-Summe auf den Sollwert des Trainingsmodells setzen
+const kalib = new Array(NL).fill(1);
+async function einmessen() {
+  for (let l = 0; l < NL; l++) {
+    const L = D.lagen[l], b = new Float32Array(L.nIn).fill(1);
+    let soll = 0; for (let i = 0; i < L.Wf.length; i++) soll += L.Wf[i];
+    let ist = 0; for (let r = 0; r < 12; r++) { const pd = await lageRT(l, b); for (const v of pd) ist += v / 12; }
+    kalib[l] = ist / soll;
+  }
+}
+
+// ================= Elektronik (gleich für Raytracing und Matrixmodell) =================
+function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+function elektronik(l, pd, rausch) {   // pd: Lichtsignal (Modelleinheiten) -> y, LED-Helligkeit
+  const L = D.lagen[l], nN = L.nPd / 2, y = new Float32Array(nN), led = new Float32Array(nN);
+  for (let j = 0; j < nN; j++) {
+    const a = pd[2 * j] * L.pd_fak[2 * j] + rausch[2 * j], b = pd[2 * j + 1] * L.pd_fak[2 * j + 1] + rausch[2 * j + 1];
+    y[j] = D.gain * L.gain[j] * (a - b) + L.offset[j];
+    led[j] = Math.min(D.led_max, Math.max(0, y[j]));
+  }
+  led[0] = 1;                                       // Bias-LED brennt dauernd
+  return { y, led };
+}
+function eingang(bild) {
+  const x = new Float32Array(PANEL * PANEL);
+  for (let r = 0; r < 28; r++) for (let c = 0; c < 28; c++) x[c * PANEL + r] = bild[r * 28 + c];
+  x[(PANEL - 1) * PANEL + PANEL - 1] = 1;           // Dauerlicht-Bias-Pixel
+  return x;
+}
+function matrixmodell(bild, rausch) {
+  let x = eingang(bild), r;
+  for (let l = 0; l < NL; l++) {
+    const L = D.lagen[l], pd = new Float32Array(L.nPd);
+    for (let i = 0; i < L.nIn; i++) { const xi = x[i] * L.led_fak[i]; if (!xi) continue; const o = i * L.nPd; for (let k = 0; k < L.nPd; k++) pd[k] += xi * L.Wf[o + k]; }
+    r = elektronik(l, pd, rausch[l]); x = r.led;
+  }
+  return Array.from(r.y.slice(1, 1 + K), v => Math.max(0, Math.min(D.led_max, v)));
+}
+const entscheide = aus => { const mx = Math.max(...aus); return mx > 0 ? aus.indexOf(mx) : -1; };
+
+// ================= Szene =================
+// Zwei Darstellungen derselben Szene: Echtzeit (Rasterung, PBR-Materialien, Bloom) und Raytracing (Pfadtracer mit
+// Dunst, jede leuchtende LED als Lichtquelle, Licht fällt durch das gedruckte Tonerraster). Weltkoordinaten in mm,
+// Modell (x, y) -> Welt (x, -y), Licht läuft entlang +z.
+const host = $("szene");
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+host.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x030405);
+const pmrem = new THREE.PMREMGenerator(renderer);
+const umgebung = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = umgebung;
+scene.environmentIntensity = 0.45;
+// Objektiv: 45 mm an Kleinbild (vertikal 30°), im Raytracing mit Blende und Schärfentiefe
+const camera = new THREE.PerspectiveCamera(30, 1, 2, 9000);
+const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = 0.08;
+const sonne = new THREE.DirectionalLight(0xfff1e0, 1.4); sonne.position.set(-500, 700, 150); sonne.castShadow = true;
+Object.assign(sonne.shadow.camera, { left: -450, right: 450, top: 450, bottom: -450, near: 10, far: 2500 });
+sonne.shadow.mapSize.set(4096, 4096); sonne.shadow.bias = -0.0004; sonne.shadow.normalBias = 0.6;
+sonne.target.position.set(0, -60, 280); scene.add(sonne, sonne.target);
+const himmel = new THREE.HemisphereLight(0xc4d6ff, 0x0b0b0b, 0.25); scene.add(himmel);
+
+const M = {
+  alu: new THREE.MeshStandardMaterial({ color: 0xc3c7cc, metalness: 1, roughness: 0.36 }),
+  eloxal: new THREE.MeshStandardMaterial({ color: 0x17191b, metalness: 0.7, roughness: 0.42 }),
+  druck: new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.78 }),
+  schraube: new THREE.MeshStandardMaterial({ color: 0x8d9298, metalness: 1, roughness: 0.3 }),
+  maske: new THREE.MeshPhysicalMaterial({ color: 0x0d5a35, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.22, side: THREE.DoubleSide }),
+  gold: new THREE.MeshStandardMaterial({ color: 0xd8b45a, metalness: 1, roughness: 0.28 }),
+  zinn: new THREE.MeshStandardMaterial({ color: 0xc9cdd2, metalness: 1, roughness: 0.32 }),
+  ic: new THREE.MeshStandardMaterial({ color: 0x18191a, roughness: 0.5 }),
+  widerstand: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.45 }),
+  kondensator: new THREE.MeshStandardMaterial({ color: 0x9c7b52, roughness: 0.55 }),
+  ledKoerper: new THREE.MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.35 }),
+  pd: new THREE.MeshPhysicalMaterial({ color: 0x1f2522, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.05 }),
+  silizium: new THREE.MeshStandardMaterial({ color: 0x1c2747, metalness: 0.4, roughness: 0.18 }),
+  panelFront: new THREE.MeshStandardMaterial({ color: 0x0b0c0d, roughness: 0.82 }),
+  pixel: new THREE.MeshStandardMaterial({ color: 0xe9e6dc, roughness: 0.4 }),
+  blende: new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.55 }),
+  pi: new THREE.MeshPhysicalMaterial({ color: 0x1f6b3d, roughness: 0.45, clearcoat: 0.6 }),
+  kabel: new THREE.MeshStandardMaterial({ color: 0x9a9aa0, roughness: 0.6 }),
+  boden: new THREE.MeshStandardMaterial({ color: 0x101112, roughness: 0.9 }),
+  glas: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 1, ior: 1.52, thickness: 2, roughness: 0.015, metalness: 0, attenuationColor: new THREE.Color(0xd8f0e4), attenuationDistance: 400 }),
+};
+
+// Viele Kleinteile je Material zu einem Netz zusammenfassen (schnell beim Rastern und beim Pfadtracer)
+const sammel = new Map();
+function teil(mat, geo, x, y, z, dreh) {
+  let g = geo.index ? geo.toNonIndexed() : geo.clone();
+  for (const k of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(k)) g.deleteAttribute(k);
+  g.clearGroups();
+  if (dreh) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...dreh)));
+  g.translate(x, y, z);
+  if (!sammel.has(mat)) sammel.set(mat, []);
+  sammel.get(mat).push(g);
+}
+function bauen() {
+  for (const [mat, geos] of sammel) {
+    const m = new THREE.Mesh(mergeGeometries(geos), mat);
+    m.castShadow = m.receiveShadow = mat !== M.glas; scene.add(m);
+  }
+  sammel.clear();
+}
+const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const RB = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 2, r);
+
+// ---- Untergestell: Grundplatte, zwei 2020-Profile, gedruckte Halter ----
+const lang = zQuelle[NL] + 40, zMitte = lang / 2 - 30;
+teil(M.eloxal, RB(300, 8, lang + 90, 2), 0, -144, zMitte);
+function profil2020(L) {
+  const s = new THREE.Shape(), a = 10, o = 3.1, t = 5.4;
+  s.moveTo(-a, -a);
+  for (const [x, y] of [[-o, -a], [-o, -t], [o, -t], [o, -a], [a, -a], [a, -o], [t, -o], [t, o], [a, o], [a, a], [o, a], [o, t], [-o, t], [-o, a], [-a, a], [-a, o], [-t, o], [-t, -o], [-a, -o]]) s.lineTo(x, y);
+  s.closePath(); const loch = new THREE.Path(); loch.absarc(0, 0, 2.1, 0, Math.PI * 2, true); s.holes.push(loch);
+  return new THREE.ExtrudeGeometry(s, { depth: L, bevelEnabled: false, curveSegments: 12 });
+}
+for (const x of [-105, 105]) teil(M.alu, profil2020(lang + 40), x, -130, zMitte - (lang + 40) / 2);
+function halter(z, oben, halb) {           // Quertraverse auf beiden Profilen, zwei gedruckte Stützen bis zur Unterkante
+  teil(M.druck, RB(232, 10, 16, 2), 0, -115, z);
+  for (const x of [-105, 105]) for (const dz of [-4.5, 4.5]) teil(M.schraube, new THREE.CylinderGeometry(2.6, 2.6, 2, 16), x, -109, z + dz);
+  for (const x of [-(halb - 9), halb - 9]) { const h = oben + 110; teil(M.druck, RB(12, h, 10, 1.5), x, -110 + h / 2, z); }
+}
+
+// ---- Eingabe: P6-Panel 32×32 hinter schwarzer Lochblendenfolie, Raspberry Pi mit Matrix-Bonnet ----
+const L0 = D.lagen[0], P6 = L0.led_pitch[0];
+const panelMitte = [1.5 * P6 - P6, -(1.5 * P6 - P6)];   // Pixel p -> Raster p-1: Panelmitte bei Modell (+3, +3)
+teil(M.eloxal, RB(196, 196, 9, 2), panelMitte[0], panelMitte[1], -5.5);
+teil(M.panelFront, B(192, 192, 1), panelMitte[0], panelMitte[1], -0.6);
+for (let p = 0; p < 32; p++) for (let q = 0; q < 32; q++) teil(M.pixel, B(2.6, 2.6, 0.5), (p - 15) * P6, -(q - 15) * P6, -0.05);
+teil(M.blende, B(184, 184, 0.12), panelMitte[0], panelMitte[1], 0.45);       // Lochblendenfolie
+teil(M.pi, RB(85, 56, 1.6, 2), 0, 10, -26); teil(M.pi, RB(65, 56, 1.6, 2), 0, 10, -21);
+teil(M.ic, B(14, 14, 1.2), -15, 12, -27.4); teil(M.zinn, B(16, 13, 13), 34, -4, -34); teil(M.zinn, B(16, 13, 13), 34, 14, -34);
+teil(M.ic, B(34, 7, 9), 0, 36, -16);                                          // HUB75-Wannenstecker
+teil(M.kabel, B(30, 1, 18), 0, 48, -10);                                      // Flachbandkabel
+halter(-5.5, -99, 98);
+
+// ---- Folien: Toner auf der LED-Seite, dahinter 2-mm-Glas im eloxierten Rahmen ----
+const folienMat = [], folienMatPT = [], glasVornMesh = [];
+function invertiert(img, ziel) {           // Maske (weiß = klar) -> Alphamaske (1 = Toner), optional verkleinert
+  const w = ziel ? Math.min(ziel, img.width) : img.width, h = Math.round(img.height * w / img.width);
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d");
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.globalCompositeOperation = "difference"; g.drawImage(img, 0, 0, w, h);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = THREE.NoColorSpace;
+  t.magFilter = ziel ? THREE.LinearFilter : THREE.NearestFilter; return t;
+}
+D.lagen.forEach((L, l) => {
+  const z = zQuelle[l] + L.d1, rb = L.ext[0] + 36, rh = L.ext[1] + 36;
+  const toner = new THREE.MeshPhysicalMaterial({ color: 0x060606, roughness: 0.35, alphaMap: invertiert(masken[l].img), transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  folienMat.push(toner);
+  folienMatPT.push(new THREE.MeshPhysicalMaterial({ color: 0x060606, roughness: 0.35, alphaMap: invertiert(masken[l].img, 2048), transparent: true, side: THREE.DoubleSide }));
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(L.ext[0], L.ext[1]), toner);
+  f.position.set(0, 0, z); f.renderOrder = 2; scene.add(f); f.userData.folie = l;
+  const rand = new THREE.Mesh(new THREE.PlaneGeometry(L.ext[0] + 20, L.ext[1] + 20), new THREE.MeshPhysicalMaterial({ color: 0x060606, roughness: 0.35, side: THREE.DoubleSide }));
+  // Druckrand (Passkreuze sind zu klein, um sie zu zeigen): Rahmen aus Toner um das Kachelfeld
+  const randGeo = new THREE.ShapeGeometry((() => { const s = new THREE.Shape(); s.moveTo(-rb / 2 + 4, -rh / 2 + 4); s.lineTo(rb / 2 - 4, -rh / 2 + 4); s.lineTo(rb / 2 - 4, rh / 2 - 4); s.lineTo(-rb / 2 + 4, rh / 2 - 4);
+    const h = new THREE.Path(); h.moveTo(-L.ext[0] / 2, -L.ext[1] / 2); h.lineTo(-L.ext[0] / 2, L.ext[1] / 2); h.lineTo(L.ext[0] / 2, L.ext[1] / 2); h.lineTo(L.ext[0] / 2, -L.ext[1] / 2); s.holes.push(h); return s; })());
+  rand.geometry = randGeo; rand.position.set(0, 0, z - 0.01); scene.add(rand);
+  teil(M.glas, B(rb - 6, rh - 6, D.glas), 0, 0, z + D.pet + D.glas / 2);
+  const gv = new THREE.Mesh(B(rb - 6, rh - 6, D.glas), M.glas); gv.position.set(0, 0, z - D.glas / 2); gv.visible = false; scene.add(gv); glasVornMesh.push(gv);
+  for (const [w, h, x, y] of [[rb, 7, 0, rh / 2 - 3.5], [rb, 7, 0, -rh / 2 + 3.5], [7, rh, rb / 2 - 3.5, 0], [7, rh, -rb / 2 + 3.5, 0]]) teil(M.eloxal, RB(w, h, 7, 0.8), x, y, z + 1.4);
+  for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) teil(M.schraube, new THREE.CylinderGeometry(2.2, 2.2, 1.6, 16), x * (rb / 2 - 3.5), y * (rh / 2 - 3.5), z - 2.4, [Math.PI / 2, 0, 0]);
+  halter(z + 1.4, -rh / 2, rb / 2);
+});
+
+// ---- Platinen: gleiche Leiterplatte (4 Lagen, 120 × 84 mm); Platine 3 nur für Bias + 10 Klassen bestückt ----
+const LB = D.lagen[1];
+function siebdruck(rueckseite) {
+  const s = 10, c = document.createElement("canvas"); c.width = 120 * s; c.height = 84 * s; const g = c.getContext("2d");
+  g.strokeStyle = g.fillStyle = "#f3f5f0"; g.lineWidth = 2.2; g.textAlign = "center"; g.textBaseline = "middle";
+  if (rueckseite) {
+    for (let i = 0; i < LB.nIn; i++) { const [x, y] = LB.ledXY(i), px = (60 + x) * s, py = (42 + y) * s;
+      g.strokeRect(px - 11, py - 7, 22, 14);
+      g.font = "600 24px IBM Plex Mono, monospace";
+      if (i >= 1 && i <= 10) g.fillText(String(i - 1), px - 1, py + 28);
+      if (i === 0) { g.font = "600 15px IBM Plex Mono, monospace"; g.fillText("BIAS", px, py + 25); } }
+    g.font = "600 24px IBM Plex Sans, sans-serif"; g.textAlign = "left";
+    g.fillText("LICHTNETZ · 71 NEURONEN · REV B", 4 * s, 4.2 * s);
+    g.font = "17px IBM Plex Mono, monospace"; g.fillText("LED 12×6 @ 9 mm · TLV9064 · 5 V", 4 * s, 80.5 * s);
+  } else {
+    for (let k = 0; k < LB.nPd; k++) { const [x, y] = LB.pdXY(k), px = (60 - x) * s, py = (42 + y) * s;   // von vorn gesehen gespiegelt
+      g.strokeRect(px - 27, py - 22, 54, 44); if (k % 2 === 0) { g.beginPath(); g.arc(px - 31, py - 24, 2.5, 0, 7); g.fill(); } }
+    g.font = "600 22px IBM Plex Sans, sans-serif"; g.textAlign = "left"; g.fillText("PD 12×12 @ 6 mm · VEMD5510C · PAARE ⁺/⁻", 4 * s, 4.2 * s);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+const sdHinten = siebdruck(true), sdVorn = siebdruck(false);
+function leiterplatte() {
+  const s = new THREE.Shape(), w = 60, h = 42, r = 3;
+  s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.quadraticCurveTo(w, -h, w, -h + r); s.lineTo(w, h - r); s.quadraticCurveTo(w, h, w - r, h);
+  s.lineTo(-w + r, h); s.quadraticCurveTo(-w, h, -w, h - r); s.lineTo(-w, -h + r); s.quadraticCurveTo(-w, -h, -w + r, -h);
+  for (const [x, y] of [[-55, -37], [55, -37], [55, 37], [-55, 37]]) { const p = new THREE.Path(); p.absarc(x, y, 1.6, 0, Math.PI * 2, true); s.holes.push(p); }
+  return new THREE.ExtrudeGeometry(s, { depth: PCB, bevelEnabled: false, curveSegments: 10 });
+}
+const pcbGeo = leiterplatte();
+for (let l = 0; l < NL; l++) {
+  const z0 = zPlatine[l], L = D.lagen[l], aus = l === NL - 1, zh = z0 + PCB;
+  const nPdBest = aus ? 2 * (K + 1) : L.nPd, nNeu = aus ? K + 1 : LB.nIn;
+  teil(M.maske, pcbGeo, 0, 0, z0);
+  for (const [x, y] of [[-55, -37], [55, -37], [55, 37], [-55, 37]]) for (const zz of [z0 - 0.02, zh + 0.02]) teil(M.gold, new THREE.RingGeometry(1.6, 3, 24), x, y, zz);
+  const sv = new THREE.Mesh(new THREE.PlaneGeometry(120, 84), new THREE.MeshStandardMaterial({ map: sdVorn, transparent: true, roughness: 0.6, depthWrite: false }));
+  sv.position.set(0, 0, z0 - 0.015); sv.rotation.y = Math.PI; scene.add(sv);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(120, 84), new THREE.MeshStandardMaterial({ map: sdHinten, transparent: true, roughness: 0.6, depthWrite: false }));
+  sh.position.set(0, 0, zh + 0.015); scene.add(sh);
+  // Vorderseite: Photodioden (Gehäuse 5 × 4 × 0,9 mm, Siliziumfenster 2,65 mm), Lötpads
+  for (let k = 0; k < L.nPd; k++) {
+    const [x, y] = L.pdXY(k);
+    for (const dx of [-2.3, 2.3]) teil(M.gold, B(1, 3.2, 0.05), x + dx, -y, z0 - 0.03);
+    if (k >= nPdBest) continue;
+    teil(M.pd, RB(5, 4, 0.9, 0.12), x, -y, z0 - 0.47);
+    teil(M.silizium, B(2.65, 2.65, 0.02), x, -y, z0 - 0.925);
+    for (const dx of [-2.35, 2.35]) teil(M.zinn, B(0.5, 2.6, 0.35), x + dx, -y, z0 - 0.18);
+  }
+  // Rückseite: je Neuron LED (0603), NPN (SOT-23), 3 Widerstände und 1 Kondensator (0603); 9 bzw. 2 TSSOP-14 je Reihe
+  for (let i = 0; i < LB.nIn; i++) {
+    const [x, y] = LB.ledXY(i), X = x, Y = -y;
+    for (const dx of [-0.7, 0.7]) teil(M.gold, B(0.6, 0.9, 0.04), X + dx, Y, zh + 0.03);
+    if (i >= nNeu) continue;
+    teil(M.ledKoerper, B(1.6, 0.8, 0.45), X, Y, zh + 0.25);
+    teil(M.zinn, B(0.3, 0.8, 0.46), X - 0.8, Y, zh + 0.25); teil(M.zinn, B(0.3, 0.8, 0.46), X + 0.8, Y, zh + 0.25);
+    teil(M.ic, B(2.9, 1.3, 1.0), X + 4.1, Y + 0.2, zh + 0.55);
+    for (const [lx, ly] of [[-0.95, -0.95], [0.95, -0.95], [0, 0.95]]) teil(M.zinn, B(0.4, 0.6, 0.15), X + 4.1 + lx, Y + 0.2 + ly, zh + 0.1);
+    for (let r = 0; r < 3; r++) { teil(M.widerstand, B(1.6, 0.8, 0.45), X - 3.2, Y + 2.4 - r * 1.6, zh + 0.25);
+      for (const dx of [-0.75, 0.75]) teil(M.zinn, B(0.3, 0.8, 0.46), X - 3.2 + dx, Y + 2.4 - r * 1.6, zh + 0.25); }
+    teil(M.kondensator, B(1.6, 0.8, 0.8), X + 4.1, Y - 2.4, zh + 0.42);
+  }
+  const nIc = aus ? 6 : 36;
+  for (let i = 0; i < nIc; i++) {
+    const reihe = Math.floor(i / 9), spalte = i % 9, X = -48 + spalte * 12, Y = (reihe < 2 ? 1 : -1) * (31 + 6 * (reihe % 2));
+    teil(M.ic, B(5, 4.4, 1.0), X, Y, zh + 0.6);
+    for (let p = 0; p < 7; p++) for (const s of [-1, 1]) teil(M.zinn, B(0.25, 1.0, 0.2), X - 1.95 + p * 0.65, Y + s * 2.6, zh + 0.12);
+    teil(M.kondensator, B(1.6, 0.8, 0.8), X + 4.2, Y, zh + 0.42);
+  }
+  teil(M.ic, B(20, 8.8, 9), 40, -36, zh + 4.5);                        // Wannenstecker 2×5 (Versorgung, Bus)
+  for (let p = 0; p < 5; p++) for (const s of [-1, 1]) teil(M.gold, B(0.64, 0.64, 6), 40 - 5.08 + p * 2.54, -36 + s * 1.27, zh + 6);
+  halter(z0 + 0.8, -42, 60);
+}
+bauen();
+
+// ---- Leuchtende Teile (wechseln mit jeder Ziffer): Lochblenden-Pixel, LED-Linsen, Photodiodenfenster ----
+function leuchten(xy, n, geo, z, grund) {
+  const mat = new THREE.MeshBasicMaterial({ toneMapped: false });
+  const inst = new THREE.InstancedMesh(geo, mat, n), m = new THREE.Matrix4(), c = new THREE.Color();
+  for (let i = 0; i < n; i++) { const [x, y] = xy(i); m.makeTranslation(x, -y, z); inst.setMatrixAt(i, m); inst.setColorAt(i, c.set(grund)); }
+  scene.add(inst);
+  const werte = new Float32Array(n);
+  const setze = (v, hell = 1) => { for (let i = 0; i < n; i++) { werte[i] = Math.max(0, Math.min(1, v[i] ?? 0));
+      c.set(grund).lerp(new THREE.Color(0.25, 1.0, 0.55), Math.min(1, werte[i] * 1.5)).multiplyScalar(1 + werte[i] * hell); inst.setColorAt(i, c); }
+    inst.instanceColor.needsUpdate = true; };
+  return { inst, setze, werte, xy, z };
+}
+const pixelPunkte = leuchten(i => L0.ledXY(i), L0.nIn, new THREE.CircleGeometry(0.55, 14), 0.53, 0x000000);
+const setzePanel = v => pixelPunkte.setze(v, 7);
+const pdFenster = [], ledLinsen = [], ledSetzer = [];
+for (let l = 0; l < NL; l++) {
+  const L = D.lagen[l], aus = l === NL - 1;
+  const fenster = leuchten(k => L.pdXY(k), aus ? 2 * (K + 1) : L.nPd, new THREE.PlaneGeometry(2.65, 2.65).rotateY(Math.PI), zPlatine[l] - 0.94, 0x0c1328);
+  pdFenster.push(v => fenster.setze(v, 0.6)); fenster.inst.userData.echtzeit = true;
+  const linse = leuchten(i => LB.ledXY(i), aus ? K + 1 : LB.nIn, B(1.1, 0.6, 0.06), zPlatine[l] + PCB + 0.5, 0x1a1f1c);
+  ledLinsen.push(linse); ledSetzer.push(v => linse.setze(v, 9));
+}
+
+// ---- Einzelne verfolgte Strahlen (Ringpuffer) ----
+const MAX_SEG = 8000, segPos = new Float32Array(MAX_SEG * 6), segFarbe = new Float32Array(MAX_SEG * 6);
+const segGeo = new THREE.BufferGeometry();
+segGeo.setAttribute("position", new THREE.BufferAttribute(segPos, 3)); segGeo.setAttribute("color", new THREE.BufferAttribute(segFarbe, 3));
+const strahlLinien = new THREE.LineSegments(segGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+strahlLinien.frustumCulled = false; scene.add(strahlLinien);
+let segZeiger = 0;
+function zeigeStrahlen(l, b, anzahl) {
+  const L = D.lagen[l], S = schichten(L); let total = 0; const cdf = new Float32Array(L.nIn);
+  for (let i = 0; i < L.nIn; i++) { total += Math.max(0, b[i]); cdf[i] = total; }
+  if (total <= 0) return;
+  for (let r = 0; r < anzahl; r++) {
+    const t = Math.random() * total; let i = 0; while (cdf[i] < t) i++;
+    const [lx, ly] = L.ledXY(i), [wx, wy] = L.pdXY(Math.floor(Math.random() * L.nPd));
+    const u = [lx + (Math.random() - 0.5) * L.chip, ly + (Math.random() - 0.5) * L.chip];
+    const sx = (Math.random() - 0.5) * L.pd_breite, sy = (Math.random() - 0.5) * L.pd_breite;
+    const q = [u[0] + (wx + sx - u[0]) * S.z[0] / L.D, u[1] + (wy + sy - u[1]) * S.z[0] / L.D];
+    const pkt = []; verfolgeCPU(l, u, q, S, pkt);
+    for (let s = 0; s + 1 < pkt.length; s++) {
+      const a = pkt[s], e = pkt[s + 1], o = segZeiger * 6, h = s + 1 === pkt.length - 1 ? e[3] : 1;
+      segPos.set([a[0], -a[1], zQuelle[l] + a[2], e[0], -e[1], zQuelle[l] + e[2]], o);
+      const g = 0.15 + 0.85 * h; segFarbe.set([0.2 * g, g, 0.5 * g, 0.2 * g, g, 0.5 * g], o);
+      segZeiger = (segZeiger + 1) % MAX_SEG;
+    }
+  }
+  segGeo.attributes.position.needsUpdate = true; segGeo.attributes.color.needsUpdate = true;
+}
+
+// ---- Echtzeit-Nachbearbeitung: Bloom für die LEDs ----
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1024, 1024), 0.85, 0.55, 1.0); composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ---- Kamera ----
+const mitte = new THREE.Vector3(0, -15, zQuelle[NL] / 2);
+const ansichten = {
+  gesamt: [new THREE.Vector3(-640, 260, -60), mitte.clone()],
+  lage1: [new THREE.Vector3(-250, 95, 40), new THREE.Vector3(0, -5, 110)],
+  folie: [new THREE.Vector3(-26, 16, L0.d1 + 52), new THREE.Vector3(-4, 2, L0.d1)],
+  ausgabe: [new THREE.Vector3(-95, 55, zPlatine[NL - 1] + 175), new THREE.Vector3(0, 0, zPlatine[NL - 1])],
+};
+let aktuelleAnsicht = "gesamt";
+function ansicht(name) {
+  aktuelleAnsicht = name;
+  const [p, t] = ansichten[name], d = p.clone().sub(t), f = Math.max(1, 1.25 / Math.max(camera.aspect, 0.4));
+  camera.position.copy(t).addScaledVector(d, name === "gesamt" ? f : Math.max(1, f * 0.8)); controls.target.copy(t); controls.update();
+  for (const k of Object.keys(ansichten)) $("v-" + k).setAttribute("aria-pressed", k === name);
+  ptKamera();
+}
+for (const k of Object.keys(ansichten)) $("v-" + k).onclick = () => ansicht(k);
+
+// ================= Raytracing-Darstellung (Pfadtracer, lädt erst beim Umschalten) =================
+let modus = "echtzeit", pt = null, ptCam = null, ptGruppe = null, ptStrahler = null, ptBaut = false;
+const ptNurEchtzeit = () => [strahlLinien, pixelPunkte.inst, ...ledLinsen.map(x => x.inst), ...scene.children.filter(o => o.userData.echtzeit)];
+function ptKamera() {
+  if (!ptCam) return;
+  ptCam.position.copy(camera.position); ptCam.quaternion.copy(camera.quaternion);
+  ptCam.fov = camera.fov; ptCam.aspect = camera.aspect; ptCam.updateProjectionMatrix();
+  ptCam.focusDistance = camera.position.distanceTo(controls.target); ptCam.updateMatrixWorld();
+  if (modus === "raytracing" && pt) pt.updateCamera();
+}
+controls.addEventListener("change", ptKamera);
+
+// Lichtquellen und leuchtende Flächen aus dem aktuellen Zustand (Panel und LEDs)
+function ptLichter() {
+  const { PhysicalSpotLight } = ptMod;
+  if (ptGruppe) { scene.remove(ptGruppe); ptGruppe.traverse(o => o.dispose?.()); }
+  ptGruppe = new THREE.Group(); ptGruppe.name = "pt";
+  const quellen = [];
+  pixelPunkte.werte.forEach((v, i) => { if (v > 0.03) { const [x, y] = L0.ledXY(i); quellen.push([x, -y, 0.6, v, L0.chip]); } });
+  ledLinsen.forEach((s, l) => s.werte.forEach((v, i) => { if (v > 0.03) { const [x, y] = LB.ledXY(i); quellen.push([x, -y, zPlatine[l] + PCB + 0.6, v, 0.25]); } }));
+  for (const [x, y, z, v, r] of quellen) {
+    const s = new PhysicalSpotLight(0x5dff9a, v * ptHell, 0, 1.35, 1, 2);
+    s.radius = r / 2; s.position.set(x, y, z); s.target.position.set(x, y, z + 50);
+    ptGruppe.add(s, s.target);
+  }
+  // leuchtende Flächen: je Helligkeitsstufe ein zusammengefasstes Netz
+  const stufen = new Map();
+  const add = (geo, x, y, z, v) => { const k = Math.min(15, Math.round(v * 15)); if (k < 1) return; const g = geo.clone().translate(x, y, z); (stufen.get(k) ?? stufen.set(k, []).get(k)).push(g); };
+  pixelPunkte.werte.forEach((v, i) => { const [x, y] = L0.ledXY(i); add(new THREE.CircleGeometry(0.4, 10), x, -y, 0.53, v); });
+  ledLinsen.forEach((s, l) => s.werte.forEach((v, i) => { const [x, y] = LB.ledXY(i); add(B(1.1, 0.6, 0.06), x, -y, zPlatine[l] + PCB + 0.5, v); }));
+  for (const [k, geos] of stufen) {
+    const m = new THREE.Mesh(mergeGeometries(geos.map(g => g.index ? g.toNonIndexed() : g)),
+      new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x5dff9a, emissiveIntensity: k / 15 * 60 }));
+    ptGruppe.add(m);
+  }
+  // Dunst zwischen Quelle und Photodioden, damit die Lichtbündel sichtbar werden
+  // ein großes Volumen um den ganzen Aufbau, damit keine Kanten des Dunstes sichtbar sind
+  const fm = new ptMod.FogVolumeMaterial({ color: 0xffffff }); fm.density = ptDunst;
+  const nebel = new THREE.Mesh(B(420, 330, lang + 160), fm); nebel.position.set(0, 25, zMitte); ptGruppe.add(nebel);
+  scene.add(ptGruppe);
+}
+let ptUmgebungsStaerke = 0.6, ptMod = null, ptHell = 9000, ptDunst = 0.00025, ptUmgebung = null;
+async function ptAufbauen() {
+  if (ptBaut) return; ptBaut = true;
+  $("legende").textContent = "Raytracing: baut die Szene auf …";
+  ptLichter();
+  folienMat.forEach((m, l) => scene.traverse(o => { if (o.userData.folie === l) o.material = folienMatPT[l]; }));
+  ptNurEchtzeit().forEach(o => o.visible = false);
+  sonne.visible = false; himmel.visible = false; scene.environment = ptUmgebung; scene.environmentIntensity = ptUmgebungsStaerke;
+  scene.background = new THREE.Color(0x000000);
+  await new Promise(r => setTimeout(r, 30));      // Hinweis anzeigen, bevor der Aufbau den Hauptthread belegt
+  try { pt.setScene(scene, ptCam); } catch (e) { console.error(e); $("legende").textContent = "Raytracing: Fehler beim Aufbau, siehe Konsole."; }
+  finally { ptBaut = false; }
+  $("legende").textContent = legendeText();
+}
+function ptAbbauen() {
+  if (ptGruppe) { scene.remove(ptGruppe); ptGruppe = null; }
+  folienMat.forEach((m, l) => scene.traverse(o => { if (o.userData.folie === l) o.material = m; }));
+  ptNurEchtzeit().forEach(o => o.visible = true);
+  sonne.visible = true; himmel.visible = true; scene.environment = umgebung; scene.environmentIntensity = 0.45; scene.background = new THREE.Color(0x030405);
+}
+async function setzeModus(m) {
+  if (m === modus) return;
+  if (m === "raytracing") {
+    if (!pt) {
+      $("legende").textContent = "Raytracing: lädt den Pfadtracer …";
+      ptMod = await import("three-gpu-pathtracer");
+      pt = new ptMod.WebGLPathTracer(renderer);
+      pt.bounces = 4; pt.transmissiveBounces = 8; pt.filterGlossyFactor = 0.5; pt.tiles.set(1, 1); pt.renderScale = 0.5;
+      pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.textureSize.set(2048, 2048);
+      pt.rasterizeScene = false; pt.dynamicLowRes = false; pt.rasterizeSceneCallback = () => {};      // kein Raster-Ersatzbild mit hunderten Lichtern
+      ptUmgebung = new ptMod.GradientEquirectTexture(); ptUmgebung.topColor.set(0x9aa3ad); ptUmgebung.bottomColor.set(0x101112); ptUmgebung.update();
+      ptCam = new ptMod.PhysicalCamera(30, camera.aspect, 2, 9000); ptCam.fStop = 5.6; ptCam.apertureBlades = 7;
+    }
+    modus = m; setzeAuto(false); ptKamera(); await ptAufbauen();
+  } else { modus = m; ptAbbauen(); }
+  $("m-echtzeit").setAttribute("aria-pressed", m === "echtzeit"); $("m-raytracing").setAttribute("aria-pressed", m === "raytracing");
+  $("pt-regler").hidden = m !== "raytracing";
+  $("legende").textContent = legendeText();
+}
+let ptNeu = false;                      // neuer Leuchtzustand fertig gerechnet -> Pfadtracer neu aufsetzen
+async function ptAktualisieren() { if (modus !== "raytracing" || !pt || ptBaut) { ptNeu = modus === "raytracing"; return; } ptNeu = false; await ptAufbauen(); }
+
+let festGroesse = null;                 // Standbild-Rendern: feste Auflösung statt Fenstergröße
+function groesse() { const r = festGroesse ?? host.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); composer.setSize(r.width, r.height);
+  camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); ptKamera(); }
+new ResizeObserver(groesse).observe(host); groesse();
+ansicht("gesamt");
+renderer.setAnimationLoop(() => {
+  controls.update();
+  if (standbild) return;
+  if (modus === "raytracing" && pt && !ptBaut) {
+    if (ptNeu) ptAktualisieren();
+    pt.renderSample();
+    $("pt-stand").textContent = `${pt.samples} Abtastungen je Pixel`;
+  } else if (modus === "echtzeit") composer.render();
+});
+
+// ================= Ablauf je Ziffer =================
+const balken = $("balken");
+for (let i = 0; i < K; i++) { const d = document.createElement("div"); d.appendChild(document.createElement("i")); balken.appendChild(d);
+  const z = document.createElement("span"); z.textContent = NAMEN[i]; $("zahlen").appendChild(z); }
+balken.style.gridTemplateColumns = $("zahlen").style.gridTemplateColumns = `repeat(${K}, 1fr)`;
+if (BUCHST) { balken.style.gap = $("zahlen").style.gap = "1px"; $("zahlen").style.fontSize = "10px"; }
+let rauschen = D.rauschen, bild = null, soll, rausch = null, schaetz = null, gewicht = 0, bilder = 0, strahlen = 0;
+let gesehen = 0, richtig = 0, gleich = 0, modellAus = null, testIdx = -1, auto = true, haltBis = 0, erfasst = false;
+const MIN_BILDER = 12;
+
+function neueZiffer(b, s) {
+  bild = b; soll = s; bilder = 0; strahlen = 0; gewicht = 0; erfasst = false;
+  rausch = D.lagen.map(L => Float32Array.from({ length: L.nPd }, () => rauschen * gauss()));
+  schaetz = D.lagen.map(L => new Float64Array(L.nPd));
+  modellAus = matrixmodell(bild, rausch);
+  const x = eingang(bild); setzePanel(Array.from(x, (v, i) => v * L0.led_fak[i]));
+}
+
+let tRate = performance.now(), rateStrahlen = 0, rate = 0;
+async function bildRT() {          // ein Bild: alle Lagen nacheinander, fortlaufender Mittelwert (späte Bilder zählen mehr)
+  bilder++; gewicht += bilder;
+  let x = eingang(bild), r;
+  for (let l = 0; l < NL; l++) {
+    const L = D.lagen[l], b = Float32Array.from(x, (v, i) => v * L.led_fak[i]);
+    const pd = await lageRT(l, b);
+    for (let k = 0; k < L.nPd; k++) schaetz[l][k] += bilder * pd[k] / kalib[l];
+    const mittel = Float64Array.from(schaetz[l], v => v / gewicht);
+    r = elektronik(l, mittel, rausch[l]);
+    if (bilder % 2 === 0) zeigeStrahlen(l, b, l === 0 ? 50 : 30);
+    let mx = 1e-9; for (const v of mittel) mx = Math.max(mx, v);
+    pdFenster[l](Array.from(mittel, v => v / mx));
+    ledSetzer[l](Array.from(r.led, (v, i) => v / D.led_max));
+    x = r.led;
+  }
+  strahlen += NL * strahlenJeLage; rateStrahlen += NL * strahlenJeLage;
+  const jetzt = performance.now(); if (jetzt - tRate > 700) { rate = rateStrahlen / (jetzt - tRate) * 1000; rateStrahlen = 0; tRate = jetzt; }
+  return Array.from(r.y.slice(1, 1 + K), v => Math.max(0, Math.min(D.led_max, v)));
+}
+
+function anzeigen(aus) {
+  const k = entscheide(aus), km = entscheide(modellAus), mx = Math.max(...aus, ...modellAus, 1e-6);
+  $("ziffer").textContent = k < 0 ? "–" : NAMEN[k];
+  [...balken.children].forEach((el, i) => { el.style.height = (3 + 60 * aus[i] / mx) + "px"; el.classList.toggle("an", i === k);
+    el.firstChild.style.setProperty("--m", (2 + 60 * modellAus[i] / mx) + "px"); });
+  const fertig = bilder >= MIN_BILDER;
+  $("fort").style.width = Math.min(100, 100 * bilder / MIN_BILDER) + "%";
+  $("strahlen").textContent = `${deZahl(strahlen / 1e6, 0)} Mio. Strahlen für dieses Bild · ${deZahl(rate / 1e6, 0)} Mio./s`;
+  const vgl = km === k ? "Matrixmodell: gleich." : `<span class="falsch">Matrixmodell sagt ${km < 0 ? "–" : NAMEN[km]}.</span>`;
+  if (soll === undefined) $("urteil").innerHTML = (k < 0 ? "Alle Ausgabe-LEDs dunkel." : "Deine Zeichnung.") + " " + vgl;
+  else $("urteil").innerHTML = `${BUCHST ? "Testbuchstabe" : "Testziffer"} Nr. ${testIdx + 1}, richtig wäre <b>${NAMEN[soll]}</b>. ` + (!fertig ? "Strahlen sammeln …" : (k === soll ? "Erkannt. " : `<span class="falsch">Falsch erkannt.</span> `) + vgl);
+  if (fertig && !erfasst && soll !== undefined) {
+    erfasst = true; gesehen++; if (k === soll) richtig++; if (k === km) gleich++;
+    $("quote").innerHTML = `Trefferquote: ${richtig} von ${gesehen} (${deZahl(100 * richtig / gesehen)} %)<br>gleich wie Matrixmodell: ${deZahl(100 * gleich / gesehen)} %`;
+    haltBis = performance.now() + 500;
+    ptAktualisieren();
+  }
+  if (soll === undefined && bilder === MIN_BILDER) ptAktualisieren();
+}
+
+function naechste() { testIdx = (testIdx + 1) % D.test_y.length;
+  const b = Float32Array.from(testX.subarray(testIdx * 784, testIdx * 784 + 784), v => v / 255);
+  zeichneBild(b); zc.dataset.test = "1"; neueZiffer(b, D.test_y[testIdx]); }
+
+let umbau = null;
+async function schleife() {
+  while (true) {
+    if (umbau) { const f = umbau; umbau = null; await f(); }
+    if (bild && !(standbild && erfasst)) {
+      if (gpu) anzeigen(await bildRT());
+      else { bilder = MIN_BILDER; anzeigen(modellAus); await new Promise(r => setTimeout(r, 300)); }
+      if (auto && erfasst && performance.now() > haltBis) naechste();
+    }
+    await weiter();
+  }
+}
+// Rechenschleife unabhängig von der Bildwiederholung (MessageChannel wird im Hintergrund nicht gedrosselt)
+const kanal = new MessageChannel(); let wartend = null; kanal.port1.onmessage = () => wartend?.();
+const weiter = () => new Promise(r => { wartend = r; kanal.port2.postMessage(0); });
+
+// ================= Zeichenfläche =================
+const zc = $("zeichnen"), zg = zc.getContext("2d");
+function zeichneBild(b) { const im = zg.createImageData(280, 280);
+  for (let y = 0; y < 280; y++) for (let x = 0; x < 280; x++) { const v = 255 * b[Math.floor(y / 10) * 28 + Math.floor(x / 10)], o = (y * 280 + x) * 4; im.data[o] = v * .45; im.data[o + 1] = v; im.data[o + 2] = v * .62; im.data[o + 3] = 255; }
+  zg.putImageData(im, 0, 0); }
+function ausZeichnung() {
+  const d = zg.getImageData(0, 0, 280, 280).data; let x0 = 280, y0 = 280, x1 = -1, y1 = -1;
+  for (let y = 0; y < 280; y++) for (let x = 0; x < 280; x++) if (d[(y * 280 + x) * 4 + 1] > 40) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const b = new Float32Array(784); if (x1 < 0) return b;
+  const t = document.createElement("canvas"); t.width = t.height = 28; const tg = t.getContext("2d");
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, s = 20 / Math.max(w, h);
+  tg.imageSmoothingQuality = "high"; tg.drawImage(zc, x0, y0, w, h, 14 - w * s / 2, 14 - h * s / 2, w * s, h * s);
+  const td = tg.getImageData(0, 0, 28, 28).data; let m = 0, mx = 0, my = 0;
+  for (let i = 0; i < 784; i++) { const v = td[i * 4 + 1] / 255; b[i] = v; m += v; mx += v * (i % 28); my += v * Math.floor(i / 28); }
+  const dx = Math.round(14 - mx / m), dy = Math.round(14 - my / m), aus = new Float32Array(784);
+  for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) { const sx = x - dx, sy = y - dy; if (sx >= 0 && sy >= 0 && sx < 28 && sy < 28) aus[y * 28 + x] = b[sy * 28 + sx]; }
+  return aus;
+}
+let zieht = false, letzt = null;
+const punkt = e => { const r = zc.getBoundingClientRect(); return [(e.clientX - r.left) * 280 / r.width, (e.clientY - r.top) * 280 / r.height]; };
+zc.addEventListener("pointerdown", e => { setzeAuto(false); if (zc.dataset.test === "1") { zg.fillStyle = "#000"; zg.fillRect(0, 0, 280, 280); zc.dataset.test = "0"; }
+  zieht = true; letzt = punkt(e); zc.setPointerCapture(e.pointerId); });
+zc.addEventListener("pointermove", e => { if (!zieht) return; const p = punkt(e);
+  zg.strokeStyle = "rgb(115,255,158)"; zg.lineWidth = 22; zg.lineCap = "round"; zg.beginPath(); zg.moveTo(...letzt); zg.lineTo(...p); zg.stroke(); letzt = p; });
+zc.addEventListener("pointerup", () => { if (zieht) neueZiffer(ausZeichnung()); zieht = false; });
+
+function setzeAuto(an) { auto = an; $("b-auto").setAttribute("aria-pressed", an); }
+$("b-test").onclick = () => { setzeAuto(false); naechste(); };
+$("b-auto").onclick = () => { setzeAuto(!auto); if (auto && erfasst) naechste(); };
+$("b-loeschen").onclick = () => { setzeAuto(false); zg.fillStyle = "#000"; zg.fillRect(0, 0, 280, 280); zc.dataset.test = "0"; neueZiffer(new Float32Array(784)); };
+const rr = $("r-rauschen");
+rr.oninput = () => { rauschen = rr.value / 100; $("w-rauschen").textContent = deZahl(+rr.value) + " %"; };
+rr.onchange = () => { if (bild) neueZiffer(bild, soll); };
+const rs = $("r-strahlen");
+rs.oninput = () => { strahlenJeLage = 1 << rs.value; $("w-strahlen").textContent = strahlenJeLage >= 1e6 ? deZahl(strahlenJeLage / 1e6) + " Mio." : deZahl(strahlenJeLage / 1e3, 0) + " Tsd."; };
+$("c-glas").onchange = e => {
+  glasVorn = e.target.checked; glasVornMesh.forEach(m => m.visible = glasVorn);
+  gesehen = richtig = gleich = 0; $("quote").textContent = "Trefferquote: –";
+  umbau = async () => { $("legende").textContent = "Misst die Lichtstärke jeder Lage neu ein …"; await einmessen(); $("legende").textContent = legendeText(); if (bild) neueZiffer(bild, soll); };
+};
+$("m-echtzeit").onclick = () => setzeModus("echtzeit");
+$("m-raytracing").onclick = () => setzeModus("raytracing");
+$("r-belichtung").oninput = e => { renderer.toneMappingExposure = 1.1 * 2 ** +e.target.value; };
+$("r-dunst").oninput = e => { ptDunst = 0.00025 * +e.target.value; ptGruppe?.traverse(o => { if (o.material?.isFogVolumeMaterial) o.material.density = ptDunst; });
+  if (pt && modus === "raytracing") { pt.updateMaterials(); pt.reset(); } };
+
+// ================= Standbilder: Pfadtracer bis zur gewünschten Abtastzahl, dann PNG an den Server =================
+let standbild = false;
+window.lichtnetz = {
+  ansicht, setzeModus, zPlatine, zQuelle, umgebung: v => { ptUmgebungsStaerke = v; },
+  kamera(p, t, fov) { camera.position.set(...p); controls.target.set(...t); if (fov) camera.fov = fov; camera.updateProjectionMatrix(); controls.update(); ptKamera(); },
+  groesse(w, h) { festGroesse = w ? { width: w, height: h } : null; renderer.setPixelRatio(w ? 1 : Math.min(devicePixelRatio, 2)); groesse(); },
+  async ziffer(i) { standbild = true; setzeAuto(false); testIdx = i - 1; naechste();
+    while (!erfasst) await new Promise(r => setTimeout(r, 100)); },
+  // Szene für Blender: Geometrie als GLB (ohne Leuchtpunkte, Folien und Strahlen), Leuchtzustand und Folien als JSON
+  async exportBlender(name = "szene") {
+    const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
+    const aus = [strahlLinien, pixelPunkte.inst, ...ledLinsen.map(x => x.inst), ...scene.children.filter(o => o.userData.echtzeit || o.isLight)];
+    const folien = []; scene.traverse(o => { if (o.userData.folie !== undefined) folien.push(o); });
+    const vorher = [...aus, ...folien].map(o => o.visible); [...aus, ...folien].forEach(o => o.visible = false);
+    const glb = await new GLTFExporter().parseAsync(scene, { binary: true, onlyVisible: true, maxTextureSize: 4096 });
+    [...aus, ...folien].forEach((o, i) => o.visible = vorher[i]);
+    const quellen = [];
+    pixelPunkte.werte.forEach((v, i) => { if (v > 0.01) { const [x, y] = L0.ledXY(i); quellen.push({ p: [x, -y, 0.53], v, d: L0.chip, art: "panel" }); } });
+    ledLinsen.forEach((s, l) => s.werte.forEach((v, i) => { if (v > 0.01) { const [x, y] = LB.ledXY(i); quellen.push({ p: [x, -y, zPlatine[l] + PCB + 0.5], v, d: 0.25, art: "led", lage: l }); } }));
+    const info = { daten: DATEN, testIdx, soll, quellen, folien: folien.map(o => ({ lage: o.userData.folie, z: o.position.z, ext: D.lagen[o.userData.folie].ext, maske: `maske${ZUSATZ}${o.userData.folie + 1}.png` })),
+      kamera: { p: camera.position.toArray(), t: controls.target.toArray(), fov: camera.fov }, zPlatine, zQuelle };
+    await fetch(`/speichern/${name}.glb`, { method: "PUT", body: glb });
+    await fetch(`/speichern/${name}.json`, { method: "PUT", body: JSON.stringify(info) });
+    return { quellen: quellen.length, folien: folien.length, bytes: glb.byteLength };
+  },
+  async render(name, spp, o = {}) {
+    standbild = true; await setzeModus("raytracing");
+    if (o.dunst !== undefined) ptDunst = o.dunst; if (o.hell) ptHell = o.hell;
+    if (o.belichtung !== undefined) renderer.toneMappingExposure = 1.1 * 2 ** o.belichtung;
+    if (o.blende) ptCam.fStop = o.blende;
+    pt.renderScale = o.skala ?? 1; pt.bounces = o.bounces ?? 6; pt.tiles.set(o.kacheln ?? 2, o.kacheln ?? 2);
+    await ptAufbauen(); ptKamera(); pt.updateCamera(); pt.reset();
+    const s0 = pt.samples, t0 = performance.now(), maxMs = (o.minuten ?? 1e9) * 60e3;
+    while ((pt.isCompiling || pt.samples < spp) && performance.now() - t0 < maxMs) { pt.renderSample(); await weiter(); }
+    if (renderer.getContext().isContextLost()) return { fehler: "WebGL-Kontext verloren", samples: pt.samples };
+    const url = renderer.domElement.toDataURL("image/png");
+    await fetch("/speichern/" + name, { method: "PUT", body: await (await fetch(url)).blob() });
+    return { s0, samples: pt.samples, sekunden: Math.round((performance.now() - t0) / 1000) };
+  },
+};
+
+// ================= Start =================
+const g = D.genauigkeit;
+for (const d of ["mnist", "buchstaben"]) { $("d-" + d).setAttribute("aria-pressed", d === DATEN);
+  $("d-" + d).onclick = () => { if (d === DATEN) return; try { localStorage.setItem("lichtnetz-daten", d); } catch (e) {}
+    const u = new URL(location.href); u.searchParams.set("daten", d); location.href = u.href; }; }
+if (BUCHST) {
+  $("b-test").textContent = "Nächster Testbuchstabe"; $("netz-aus").textContent = "26";
+  $("aus-best").textContent = "Platine 3 für 26 Buchstaben bestückt (27 Neuronen mit Bias); eigener Foliensatz, gleiche Platinen";
+  $("genau").textContent = `20 800 Testbuchstaben (EMNIST Letters), Matrixmodell: ideal ${deZahl(100 * g.modell_ideal)} %, gebautes Exemplar ${deZahl(100 * g.modell_gebaut)} %, mit 1 % Rauschen ${deZahl(100 * g.modell_rauschen_1pct)} %`;
+} else $("genau").textContent = `alle 10 000 Testziffern, gebautes Exemplar mit 0,4 % Rauschen: Matrixmodell ${deZahl(100 * g.modell_mit_rauschen)} %, Raytracing ${deZahl(100 * g.folie_vor_glas_mit_rauschen)} %, zwischen zwei Glasscheiben ${deZahl(100 * g.glas_beidseitig_mit_rauschen)} %`;
+const legendeText = () => gpu ? "Ziehen: drehen · Rad: zoomen · Rechtsklick: verschieben · grüne Linien: einzelne verfolgte Strahlen" : "WebGPU nicht verfügbar: Ergebnis aus dem Matrixmodell, kein Raytracing.";
+try { gpu = await starteGPU(); } catch (e) { console.error(e); gpu = null; }
+$("gpu").textContent = gpu ? `WebGPU (${gpu.name}), Monte-Carlo-Strahlverfolgung im Compute-Shader` : "kein WebGPU in diesem Browser";
+if (gpu) { $("legende").textContent = "Misst die Lichtstärke jeder Lage ein …"; await einmessen(); }
+$("legende").textContent = legendeText();
+naechste();
+schleife();
+// Standbild-Auftrag per Adresse (?auftrag=datei.json): Liste von {name, kamera:[p,t], spp, opt}, Ziffer und Größe
+const exportName = new URLSearchParams(location.search).get("blender");      // ?blender=name&nr=2: Szene für Blender speichern
+if (exportName) (async () => { await window.lichtnetz.ziffer(+(new URLSearchParams(location.search).get("nr") ?? 1)); await window.lichtnetz.exportBlender(exportName); document.title = "Export fertig"; })();
+const auftrag = new URLSearchParams(location.search).get("auftrag");
+if (auftrag) (async () => {
+  const A = await fetch(auftrag).then(r => r.json()), L = window.lichtnetz;
+  await L.ziffer(A.ziffer ?? 1); L.umgebung(A.umgebung ?? 0.6); L.groesse(...A.groesse);
+  const log = [];
+  for (const j of A.bilder) { L.kamera(...j.kamera, 30); log.push([j.name, await L.render(j.name, j.spp ?? 1e5, j.opt ?? {})]);
+    await fetch("/speichern/protokoll.json", { method: "PUT", body: JSON.stringify(log) }); }
+})();
+</script>
