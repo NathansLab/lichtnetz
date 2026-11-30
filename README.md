@@ -76,3 +76,11 @@ the network turns on for this input (a handwritten "3").
 ## Status
 
 The design and simulation are done. Hardware has not been built yet.
+
+## License
+
+© 2026 Nathan Scheufele. You may use, modify and share everything here for any purpose, including
+commercial use, as long as you credit **Nathan Scheufele** and link to this repository.
+
+- Renders, Blender scene, foils, text: [CC BY 4.0](LICENSE)
+- Code of the live viewer (`live/`): [MIT](LICENSE-CODE)
