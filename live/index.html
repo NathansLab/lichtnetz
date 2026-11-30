@@ -48,6 +48,18 @@ button { font: 500 13px var(--sans); padding: 7px 10px; border-radius: 6px; bord
 button:hover { border-color: var(--accent); }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.folien { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; align-items: start; }
+.folien figure { margin: 0; cursor: zoom-in; display: flex; flex-direction: column; gap: 4px; }
+.folien canvas { width: 100%; height: auto; background: #000; border-radius: 4px; border: 1px solid var(--line); }
+.folien figure:hover canvas { border-color: var(--accent); }
+.folien figcaption { font: 11px/1.3 var(--mono); color: var(--muted); }
+#lupe { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.94); display: flex; flex-direction: column; }
+#lupe[hidden] { display: none; }
+.lupe-kopf { display: flex; gap: 8px; align-items: center; padding: 10px 16px; color: #dfe8e2; font: 13px var(--sans); flex-wrap: wrap; }
+.lupe-kopf span { flex: 1; min-width: 200px; }
+.lupe-kopf button { background: #18201c; color: #dfe8e2; border-color: #2f3d35; }
+.lupe-flaeche { flex: 1; overflow: auto; }
+#lupe-bild { display: block; margin: auto; image-rendering: pixelated; }
 .ergebnis { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; }
 .ziffer { font: 600 56px/1 var(--mono); color: var(--accent); width: 56px; text-align: center; }
 .urteil { font-size: 13px; line-height: 1.4; color: var(--muted); }
@@ -111,10 +123,6 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
           <button id="b-auto" aria-pressed="true">Automatik</button>
           <button id="b-loeschen">Löschen und zeichnen</button>
         </div>
-        <div class="knoepfe" role="group" aria-label="Datensatz">
-          <button id="d-mnist">Ziffern 0–9</button>
-          <button id="d-buchstaben">Buchstaben A–Z</button>
-        </div>
       </div>
     </div>
 
@@ -130,6 +138,12 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
       <div class="fortschritt" aria-hidden="true"><div id="fort"></div></div>
       <div class="quote" id="strahlen">–</div>
       <div class="quote" id="quote">Trefferquote: –</div>
+    </div>
+
+    <div class="block">
+      <span class="etikett">Gewichtsfolien</span>
+      <div class="folien" id="folien"></div>
+      <p class="unter">Die gedruckten Masken sind die Gewichte. Jede Kachel gehört zu einer LED. Ihr Tonerraster lässt so viel Licht auf jede Photodiode der nächsten Platine, wie das Gewicht groß ist. Grün sind die Kacheln, die ihre LED gerade durchleuchtet. Klicken zum Vergrößern.</p>
     </div>
 
     <div class="block">
@@ -160,6 +174,10 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
       </dl>
     </div>
   </aside>
+  <div id="lupe" hidden role="dialog" aria-label="Gewichtsfolie vergrößert">
+    <div class="lupe-kopf"><span id="lupe-titel"></span><button id="lupe-minus" aria-label="Verkleinern">−</button><button id="lupe-plus" aria-label="Vergrößern">+</button><button id="lupe-zu">Schließen</button></div>
+    <div class="lupe-flaeche"><canvas id="lupe-bild"></canvas></div>
+  </div>
 </div>
 
 <script type="importmap">
@@ -187,14 +205,9 @@ const deZahl = (v, n = 1) => v.toFixed(n).replace(".", ",");
 const b64 = (s, T) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
 
 // ================= Daten =================
-// Datensatz: Ziffern (MNIST) oder Buchstaben (EMNIST Letters, eigener Foliensatz auf denselben Platinen)
-let DATEN = new URLSearchParams(location.search).get("daten");
-try { DATEN ??= localStorage.getItem("lichtnetz-daten"); } catch (e) {}
-DATEN = DATEN === "buchstaben" ? "buchstaben" : "mnist";
-const ZUSATZ = DATEN === "buchstaben" ? "_buchstaben" : "";
+const DATEN = "mnist", ZUSATZ = "";
 const D = await fetch(`daten${ZUSATZ}.json`).then(r => r.json());
-const K = D.klassen ?? 10, BUCHST = K === 26;
-const NAMEN = BUCHST ? [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"] : [..."0123456789"];
+const K = 10, NAMEN = [..."0123456789"];
 const NL = D.lagen.length;
 for (const L of D.lagen) {
   L.Wf = b64(L.W, Float32Array);
@@ -817,12 +830,13 @@ const balken = $("balken");
 for (let i = 0; i < K; i++) { const d = document.createElement("div"); d.appendChild(document.createElement("i")); balken.appendChild(d);
   const z = document.createElement("span"); z.textContent = NAMEN[i]; $("zahlen").appendChild(z); }
 balken.style.gridTemplateColumns = $("zahlen").style.gridTemplateColumns = `repeat(${K}, 1fr)`;
-if (BUCHST) { balken.style.gap = $("zahlen").style.gap = "1px"; $("zahlen").style.fontSize = "10px"; }
 let rauschen = D.rauschen, bild = null, soll, rausch = null, schaetz = null, gewicht = 0, bilder = 0, strahlen = 0;
 let gesehen = 0, richtig = 0, gleich = 0, modellAus = null, testIdx = -1, auto = true, haltBis = 0, erfasst = false;
 const MIN_BILDER = 12;
 
-function neueZiffer(b, s) {
+let wunsch = null;                     // neue Eingabe aus einem Klick: erst zwischen zwei Durchgängen übernehmen
+function neueZiffer(b, s) { wunsch = [b, s]; erfasst = false; }
+function uebernehmen(b, s) {
   bild = b; soll = s; bilder = 0; strahlen = 0; gewicht = 0; erfasst = false;
   rausch = D.lagen.map(L => Float32Array.from({ length: L.nPd }, () => rauschen * gauss()));
   schaetz = D.lagen.map(L => new Float64Array(L.nPd));
@@ -861,7 +875,7 @@ function anzeigen(aus) {
   $("strahlen").textContent = `${deZahl(strahlen / 1e6, 0)} Mio. Strahlen für dieses Bild · ${deZahl(rate / 1e6, 0)} Mio./s`;
   const vgl = km === k ? "Matrixmodell: gleich." : `<span class="falsch">Matrixmodell sagt ${km < 0 ? "–" : NAMEN[km]}.</span>`;
   if (soll === undefined) $("urteil").innerHTML = (k < 0 ? "Alle Ausgabe-LEDs dunkel." : "Deine Zeichnung.") + " " + vgl;
-  else $("urteil").innerHTML = `${BUCHST ? "Testbuchstabe" : "Testziffer"} Nr. ${testIdx + 1}, richtig wäre <b>${NAMEN[soll]}</b>. ` + (!fertig ? "Strahlen sammeln …" : (k === soll ? "Erkannt. " : `<span class="falsch">Falsch erkannt.</span> `) + vgl);
+  else $("urteil").innerHTML = `Testziffer Nr. ${testIdx + 1}, richtig wäre <b>${NAMEN[soll]}</b>. ` + (!fertig ? "Strahlen sammeln …" : (k === soll ? "Erkannt. " : `<span class="falsch">Falsch erkannt.</span> `) + vgl);
   if (fertig && !erfasst && soll !== undefined) {
     erfasst = true; gesehen++; if (k === soll) richtig++; if (k === km) gleich++;
     $("quote").innerHTML = `Trefferquote: ${richtig} von ${gesehen} (${deZahl(100 * richtig / gesehen)} %)<br>gleich wie Matrixmodell: ${deZahl(100 * gleich / gesehen)} %`;
@@ -879,6 +893,7 @@ let umbau = null;
 async function schleife() {
   while (true) {
     if (umbau) { const f = umbau; umbau = null; await f(); }
+    if (wunsch) { const [b, s] = wunsch; wunsch = null; uebernehmen(b, s); }
     if (bild && !(standbild && erfasst)) {
       if (gpu) anzeigen(await bildRT());
       else { bilder = MIN_BILDER; anzeigen(modellAus); await new Promise(r => setTimeout(r, 300)); }
@@ -978,16 +993,48 @@ window.lichtnetz = {
   },
 };
 
+// ================= Gewichtsfolien: Maske mal Helligkeit der zugehörigen LED =================
+// Kachel i: Spalte i / n1 (x nach rechts), Zeile i % n1 (von oben), wie die Folie im Modell liegt
+function folieZeichnen(l, ziel, breite) {
+  const m = masken[l].img, [n0, n1] = D.lagen[l].n_led, w = Math.round(breite), h = Math.round(m.height * breite / m.width);
+  if (ziel.width !== w || ziel.height !== h) { ziel.width = w; ziel.height = h; }
+  const g = ziel.getContext("2d"), werte = l === 0 ? pixelPunkte.werte : ledLinsen[l - 1].werte, tw = w / n0, th = h / n1;
+  g.globalCompositeOperation = "source-over"; g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < n0 * n1; i++) {
+    const v = Math.min(1, (werte[i] ?? 0) * 1.4);
+    g.fillStyle = `rgb(${46 + 34 * v},${52 + 203 * v},${49 + 91 * v})`;
+    g.fillRect(Math.floor(i / n1) * tw, (i % n1) * th, tw + 0.6, th + 0.6);
+  }
+  g.globalCompositeOperation = "multiply"; g.imageSmoothingEnabled = breite < m.width; g.imageSmoothingQuality = "high";
+  g.drawImage(m, 0, 0, w, h); g.globalCompositeOperation = "source-over";
+}
+const folienCanvas = D.lagen.map((L, l) => {
+  const f = document.createElement("figure"), c = document.createElement("canvas"), t = document.createElement("figcaption");
+  t.textContent = `Folie ${l + 1} · ${L.n_led[0]} × ${L.n_led[1]} Kacheln`; f.append(c, t); $("folien").appendChild(f);
+  f.onclick = () => lupeAuf(l); return c;
+});
+let lupeLage = -1, lupeZoom = 1;
+const lupeBild = $("lupe-bild");
+function lupeGroesse() { const fl = lupeBild.parentElement, m = masken[lupeLage].img;
+  const fit = Math.min(fl.clientWidth / m.width, fl.clientHeight / m.height); lupeBild.style.width = Math.round(m.width * fit * lupeZoom) + "px"; }
+function lupeAuf(l) { lupeLage = l; lupeZoom = 1; $("lupe").hidden = false;
+  const L = D.lagen[l], m = masken[l].img;
+  $("lupe-titel").textContent = `Folie ${l + 1}: ${L.n_led[0]} × ${L.n_led[1]} Kacheln, ${m.width} × ${m.height} Druckpunkte (600 dpi, ${deZahl(L.ext[0], 0)} × ${deZahl(L.ext[1], 0)} mm). Schwarz = Toner, hell = klar.`;
+  folieZeichnen(l, lupeBild, m.width); lupeGroesse(); $("lupe-zu").focus(); }
+$("lupe-zu").onclick = () => { $("lupe").hidden = true; lupeLage = -1; };
+$("lupe-plus").onclick = () => { lupeZoom = Math.min(16, lupeZoom * 2); lupeGroesse(); };
+$("lupe-minus").onclick = () => { lupeZoom = Math.max(1, lupeZoom / 2); lupeGroesse(); };
+addEventListener("keydown", e => { if (e.key === "Escape" && lupeLage >= 0) $("lupe-zu").click(); });
+addEventListener("resize", () => { if (lupeLage >= 0) lupeGroesse(); });
+setInterval(() => {
+  if (document.hidden) return;
+  folienCanvas.forEach((c, l) => folieZeichnen(l, c, 320));
+  if (lupeLage >= 0) folieZeichnen(lupeLage, lupeBild, masken[lupeLage].img.width);
+}, 1000);
+
 // ================= Start =================
 const g = D.genauigkeit;
-for (const d of ["mnist", "buchstaben"]) { $("d-" + d).setAttribute("aria-pressed", d === DATEN);
-  $("d-" + d).onclick = () => { if (d === DATEN) return; try { localStorage.setItem("lichtnetz-daten", d); } catch (e) {}
-    const u = new URL(location.href); u.searchParams.set("daten", d); location.href = u.href; }; }
-if (BUCHST) {
-  $("b-test").textContent = "Nächster Testbuchstabe"; $("netz-aus").textContent = "26";
-  $("aus-best").textContent = "Platine 3 für 26 Buchstaben bestückt (27 Neuronen mit Bias); eigener Foliensatz, gleiche Platinen";
-  $("genau").textContent = `20 800 Testbuchstaben (EMNIST Letters), Matrixmodell: ideal ${deZahl(100 * g.modell_ideal)} %, gebautes Exemplar ${deZahl(100 * g.modell_gebaut)} %, mit 1 % Rauschen ${deZahl(100 * g.modell_rauschen_1pct)} %`;
-} else $("genau").textContent = `alle 10 000 Testziffern, gebautes Exemplar mit 0,4 % Rauschen: Matrixmodell ${deZahl(100 * g.modell_mit_rauschen)} %, Raytracing ${deZahl(100 * g.folie_vor_glas_mit_rauschen)} %, zwischen zwei Glasscheiben ${deZahl(100 * g.glas_beidseitig_mit_rauschen)} %`;
+$("genau").textContent = `alle 10 000 Testziffern, gebautes Exemplar mit 0,4 % Rauschen: Matrixmodell ${deZahl(100 * g.modell_mit_rauschen)} %, Raytracing ${deZahl(100 * g.folie_vor_glas_mit_rauschen)} %, zwischen zwei Glasscheiben ${deZahl(100 * g.glas_beidseitig_mit_rauschen)} %`;
 const legendeText = () => gpu ? "Ziehen: drehen · Rad: zoomen · Rechtsklick: verschieben · grüne Linien: einzelne verfolgte Strahlen" : "WebGPU nicht verfügbar: Ergebnis aus dem Matrixmodell, kein Raytracing.";
 try { gpu = await starteGPU(); } catch (e) { console.error(e); gpu = null; }
 $("gpu").textContent = gpu ? `WebGPU (${gpu.name}), Monte-Carlo-Strahlverfolgung im Compute-Shader` : "kein WebGPU in diesem Browser";

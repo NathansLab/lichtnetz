@@ -69,7 +69,8 @@ the network turns on for this input (a handwritten "3").
   Every lit LED is a point light with its computed brightness. A haze volume is included but hidden.
 - `live/`: interactive browser view. Serve the folder (`python3 -m http.server`) and open it in a WebGPU
   browser. It ray-traces a few million rays per input on the GPU and runs the analog electronics model live.
-  You can draw your own digits and switch between digits and letters. The interface is in German.
+  You can draw your own digits and watch the three weight foils light up tile by tile (click a foil to
+  zoom into the 600 dpi halftone). The interface is in German.
 - `foils/`: print-ready foils at 600 dpi for digits and letters. Print at 100 % with the toner side facing
   the LEDs.
 
