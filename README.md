@@ -1,6 +1,11 @@
 # Lichtnetz: a neural network made of light, printed foils and op-amps
 
-![Overview](renders/1_uebersicht.png)
+### ▶ [Open the live demo](https://nathanslab.github.io/lichtnetz/live/)
+
+Draw a digit and watch millions of ray-traced light rays classify it. Needs a WebGPU browser, such as current
+Chrome or Edge.
+
+[![Overview](renders/1_uebersicht.png)](https://nathanslab.github.io/lichtnetz/live/)
 
 A hands-on demonstrator for analog optical AI hardware. It recognises handwritten digits without
 a processor, memory or ADC between the layers. Light does the matrix multiplications. Overhead-projector
